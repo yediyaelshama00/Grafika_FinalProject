@@ -17,8 +17,26 @@ const canvas  = document.getElementById("mainCanvas");
 const overlay = document.getElementById("overlayCanvas");
 const ctx     = canvas.getContext("2d");
 const octx    = overlay.getContext("2d");
-const W = canvas.width;   // 900
-const H = canvas.height;  // 600
+
+// Ukuran canvas mengikuti kontainer
+function resizeCanvas() {
+  const wrap = document.getElementById("canvas-wrap");
+  const w = wrap.clientWidth  || 1100;
+  const h = wrap.clientHeight || 680;
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width  = w;  canvas.height  = h;
+    overlay.width = w;  overlay.height = h;
+    render();
+  }
+}
+
+// W dan H selalu mengacu ke ukuran canvas saat ini
+Object.defineProperty(window, "W", { get: () => canvas.width });
+Object.defineProperty(window, "H", { get: () => canvas.height });
+
+window.addEventListener("resize", resizeCanvas);
+// Jalankan setelah layout selesai
+setTimeout(resizeCanvas, 0);
 
 // ── STATE WARNA ──────────────────────────────────────────────────────
 let strokeColor = "#1a1a1a";  // warna garis/outline

@@ -287,22 +287,26 @@ body {
 /* CANVAS TENGAH */
 #canvas-wrap {
   flex: 1;
-  overflow: auto;
-  background: #6b6b6b;
+  overflow: hidden;
+  background: #fff;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 4px;
+  align-items: stretch;
+  justify-content: stretch;
+  padding: 0;
   position: relative;
 }
 /* Wrapper relatif yang membungkus kedua canvas agar overlay menumpuk pas */
 #canvas-inner {
   position: relative;
   flex-shrink: 0;
-  box-shadow: 2px 2px 10px rgba(0,0,0,.5);
+  width: 100%;
+  height: 100%;
+  box-shadow: none;
 }
 #mainCanvas, #overlayCanvas {
   display: block;
+  width: 100%;
+  height: 100%;
 }
 #mainCanvas {
   background: #fff;
