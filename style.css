@@ -54,6 +54,7 @@ body {
   min-width: max-content;
   flex-shrink: 0;
 }
+
 .rb-sec:last-child { border-right: none; }
 
 .rb-label {
@@ -106,23 +107,30 @@ body {
   position: relative;
   flex-shrink: 0;
 }
-.tb-line-wrap .tb { width: 50px; height: 46px; }
+.tb-line-wrap .tb { width: 52px; height: 48px; }
 .line-algo-sel {
   position: absolute;
-  left: 0; right: 0; top: 100%; margin-top: 2px;
+  left: 0; right: 0;
+  top: 100%; margin-top: 2px;
   width: 50px;
-  font-size: 8.5px;
+  font-size: 9px;
   text-align: center;
   text-align-last: center;
   border: 1px solid #ccc;
   border-radius: 2px;
   background: #fff;
   color: #555;
-  padding: 1px 0;
+  padding: 2px 14px 2px 2px;
   cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5' viewBox='0 0 8 5'%3E%3Cpath d='M0 0l4 5 4-5z' fill='%23888'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 4px center;
+  z-index: 10;
 }
-.line-algo-sel:hover  { border-color: #8ab8e0; }
-.line-algo-sel:focus  { outline: none; border-color: #3a7fc1; }
+.line-algo-sel:hover { border-color: #8ab8e0; }
+.line-algo-sel:focus { outline: none; border-color: #3a7fc1; }
 
 /* (algoritma garis kini berupa dropdown di tombol Garis) */
 
@@ -153,26 +161,6 @@ body {
 .lt span   { font-size: 9.5px; color: #555; }
 
 /* ── WARNA ── */
-/* Dua kotak tumpuk (Garis di depan, Isi di belakang) */
-.color-stack {
-  position: relative;
-  width: 50px; height: 46px;
-  flex-shrink: 0;
-}
-.cw {
-  position: absolute;
-  width: 30px; height: 28px;
-  border: 2px solid #555;
-  border-radius: 2px;
-  cursor: pointer;
-  transition: border-color .1s;
-}
-.cw:hover { border-color: #2a5490; }
-.cw-fill   { bottom: 2px; right: 2px; z-index: 1; }
-.cw-stroke { top: 2px;   left: 2px;  z-index: 2; box-shadow: 0 0 0 1.5px #fff; }
-.cw-labels {
-  display: none;
-}
 
 /* Color picker baris */
 .color-picker-col { display: flex; flex-direction: column; gap: 5px; }

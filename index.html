@@ -12,7 +12,7 @@
 <div id="titlebar">
   <span class="tbar-logo">🎨 Grafika Komputer 2D</span>
   <span class="tbar-div"></span>
-  <span class="tbar-sub">Primitif · Fill · Animasi · Transformasi</span>
+  <span class="tbar-sub">Primitif · Transformasi · Animasi · Fill</span>
 </div>
 
 <!-- ═══ RIBBON ═══ -->
@@ -46,6 +46,9 @@
     <div class="rb-body">
       <button class="tb" data-tool="fill" title="Fill — klik objek untuk isi/hapus warna (Scan-Line / Analitik)">
         <span class="ti">🪣</span><span>Fill</span>
+      </button>
+      <button class="tb" data-tool="intersect" title="Fill Irisan — klik dua objek berurutan untuk mengisi area perpotongannya">
+        <span class="ti">⋂</span><span>Irisan</span>
       </button>
     </div>
     <div class="rb-label">Fill</div>
@@ -94,18 +97,6 @@
   <!-- WARNA -->
   <div class="rb-sec">
     <div class="rb-body" style="gap:10px">
-
-      <!-- Kotak warna aktif -->
-      <div class="color-stack">
-        <!-- Warna Isi (belakang) -->
-        <div class="cw cw-fill" id="cw-fill" title="Warna Isi — klik untuk ganti"></div>
-        <!-- Warna Garis (depan) -->
-        <div class="cw cw-stroke" id="cw-stroke" title="Warna Garis — klik untuk ganti"></div>
-        <div class="cw-labels">
-          <span>G</span>
-          <span>I</span>
-        </div>
-      </div>
 
       <!-- Color picker eksplisit -->
       <div class="color-picker-col">

@@ -54,6 +54,7 @@ let startPt    = null;   // titik awal drag
 let triPts     = [];     // titik-titik segitiga yang sedang diklik
 let isDragging = false;  // sedang drag pindah objek (tool select)
 let dragOfsX   = 0, dragOfsY = 0;
+let intersectFirst = -1; // indeks objek pertama yang dipilih tool irisan
 
 // ── DATA OBJEK ───────────────────────────────────────────────────────
 let shapes      = [];
@@ -64,12 +65,14 @@ function newT() { return { tx: 0, ty: 0, rot: 0, scale: 1 }; }
 const TYPE_LABEL = {
   point: "Titik", line: "Garis", circle: "Lingkaran",
   ellipse: "Elips", rect: "Persegi", triangle: "Segitiga",
+  intersect: "Irisan",
 };
 const ALGO_LABEL = {
   point: "setPixel", line: "DDA / Bresenham",
   circle: "Midpoint Circle", ellipse: "Midpoint Ellipse (R1+R2)",
   rect: "Bresenham ×4 sisi", triangle: "Bresenham ×3 sisi",
   fill: "Scan-Line Fill (Persegi/Segitiga) / Scan Analitik (Lingkaran/Elips)",
+  intersect: "Sutherland-Hodgman (Polygon×Polygon) / Scan-Line Ganda (Kurva)",
 };
 
 // Buat objek baru dengan properti default
@@ -250,8 +253,163 @@ function scanLineFill(worldPts, color) {
 }
 
 // ════════════════════════════════════════════════════════════════════
-//  TRANSFORMASI 2D — MATRIKS HOMOGEN 3×3
+//  FILL IRISAN — INTERSECTION FILL
+//  Algoritma berdasarkan tipe pasangan objek:
+//  - Polygon × Polygon  → Sutherland-Hodgman clipping + Scan-Line Fill
+//  - Polygon × Kurva    → Scan-Line dengan uji ganda (inPoly && inCurve)
+//  - Kurva × Kurva      → Scan-Line dengan uji ganda (inCurve1 && inCurve2)
+//  "Polygon" = rect / triangle
+//  "Kurva"   = circle / ellipse
 // ════════════════════════════════════════════════════════════════════
+
+// ── WORLD POLYGON dari shape ──────────────────────────────────────────
+// Mengembalikan array titik dunia (sudah kena transform) untuk shape polygon.
+function getWorldPolygon(shape) {
+  const t = shape.transform;
+  if (shape.type === "rect") {
+    const { hw, hh } = shape;
+    return [[-hw,-hh],[hw,-hh],[hw,hh],[-hw,hh]]
+      .map(([x,y]) => applyT(x, y, t, shape.cx, shape.cy));
+  }
+  if (shape.type === "triangle") {
+    return shape.pts.map(p => applyT(p.x, p.y, t, shape.cx, shape.cy));
+  }
+  return null;
+}
+
+// ── SUTHERLAND-HODGMAN POLYGON CLIPPING ──────────────────────────────
+// Memotong polygon subjectPoly dengan setiap sisi clip polygon (clipPoly).
+// Setiap sisi clipPoly mendefinisikan half-plane "inside" (sisi kiri garis).
+// Output: polygon hasil potongan (array titik), atau [] jika tidak ada irisan.
+function sutherlandHodgman(subjectPoly, clipPoly) {
+  if (!subjectPoly.length || !clipPoly.length) return [];
+
+  // Apakah titik P berada di sisi "dalam" garis A→B (sisi kiri)?
+  function inside(p, a, b) {
+    return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) >= 0;
+  }
+
+  // Titik potong garis P1→P2 dengan garis A→B
+  function intersect(p1, p2, a, b) {
+    const dx1 = p2.x-p1.x, dy1 = p2.y-p1.y;
+    const dx2 = b.x-a.x,   dy2 = b.y-a.y;
+    const denom = dx1*dy2 - dy1*dx2;
+    if (Math.abs(denom) < 1e-10) return p1; // paralel
+    const t = ((a.x-p1.x)*dy2 - (a.y-p1.y)*dx2) / denom;
+    return { x: p1.x + t*dx1, y: p1.y + t*dy1 };
+  }
+
+  let output = [...subjectPoly];
+  const n = clipPoly.length;
+
+  for (let i = 0; i < n; i++) {
+    if (!output.length) return [];
+    const a = clipPoly[i], b = clipPoly[(i+1) % n];
+    const input = output;
+    output = [];
+    for (let j = 0; j < input.length; j++) {
+      const cur  = input[j];
+      const prev = input[(j + input.length - 1) % input.length];
+      const curIn  = inside(cur, a, b);
+      const prevIn = inside(prev, a, b);
+      if (curIn) {
+        if (!prevIn) output.push(intersect(prev, cur, a, b));
+        output.push(cur);
+      } else if (prevIn) {
+        output.push(intersect(prev, cur, a, b));
+      }
+    }
+  }
+  return output;
+}
+
+// ── UJI TITIK DALAM SHAPE ─────────────────────────────────────────────
+// Mengembalikan true jika titik dunia (wx, wy) berada di dalam shape.
+function pointInShape(wx, wy, shape) {
+  const t  = shape.transform;
+  const cx = shape.cx + t.tx, cy = shape.cy + t.ty;
+  const a  = -toRad(t.rot), c = Math.cos(a), sn = Math.sin(a);
+  const dx = wx - cx, dy = wy - cy;
+  const lx = (dx*c - dy*sn) / t.scale;
+  const ly = (dx*sn + dy*c) / t.scale;
+
+  switch (shape.type) {
+    case "circle":
+      return lx*lx + ly*ly <= shape.r * shape.r;
+    case "ellipse":
+      return lx*lx/(shape.rx*shape.rx) + ly*ly/(shape.ry*shape.ry) <= 1;
+    case "rect":
+      return Math.abs(lx) <= shape.hw && Math.abs(ly) <= shape.hh;
+    case "triangle": {
+      // Balik transform untuk segitiga: titik lokal diuji pointInTri
+      const localPts = shape.pts; // sudah lokal
+      return pointInTriLocal({x:lx, y:ly}, localPts);
+    }
+    default: return false;
+  }
+}
+
+// Uji titik dalam segitiga (koordinat lokal)
+function pointInTriLocal(p, pts) {
+  const sgn = (p1,p2,p3) => (p1.x-p3.x)*(p2.y-p3.y)-(p2.x-p3.x)*(p1.y-p3.y);
+  const [a,b,c] = pts;
+  const d1=sgn(p,a,b), d2=sgn(p,b,c), d3=sgn(p,c,a);
+  return !((d1<0||d2<0||d3<0)&&(d1>0||d2>0||d3>0));
+}
+
+// ── BOUNDING BOX IRISAN ───────────────────────────────────────────────
+// Hitung bounding box overlap antara dua shape (perkiraan cepat via getR).
+function intersectBBox(s1, s2) {
+  const t1 = s1.transform, t2 = s2.transform;
+  const cx1 = s1.cx + t1.tx, cy1 = s1.cy + t1.ty;
+  const cx2 = s2.cx + t2.tx, cy2 = s2.cy + t2.ty;
+  const r1 = getR(s1), r2 = getR(s2);
+  return {
+    x1: Math.max(0,    Math.ceil(Math.max(cx1-r1, cx2-r2))),
+    x2: Math.min(W-1,  Math.floor(Math.min(cx1+r1, cx2+r2))),
+    y1: Math.max(0,    Math.ceil(Math.max(cy1-r1, cy2-r2))),
+    y2: Math.min(H-1,  Math.floor(Math.min(cy1+r1, cy2+r2))),
+  };
+}
+
+// ── FILL IRISAN UTAMA ─────────────────────────────────────────────────
+// Pilih strategi berdasarkan tipe pasangan objek.
+function fillIntersection(s1, s2, color) {
+  const isPolygon = t => t === "rect" || t === "triangle";
+  const isCurve   = t => t === "circle" || t === "ellipse";
+
+  if (isPolygon(s1.type) && isPolygon(s2.type)) {
+    // ── POLYGON × POLYGON: Sutherland-Hodgman ──────────────────────────
+    const poly1 = getWorldPolygon(s1);
+    const poly2 = getWorldPolygon(s2);
+    const clipped = sutherlandHodgman(poly1, poly2);
+    if (clipped.length >= 3) {
+      scanLineFill(clipped, color);
+    }
+
+  } else {
+    // ── Semua kasus lain: Scan-Line dengan uji ganda ──────────────────
+    // Polygon × Kurva, Kurva × Polygon, Kurva × Kurva
+    // Setiap piksel dalam bbox overlap diuji apakah ada di dalam KEDUA shape.
+    const bb = intersectBBox(s1, s2);
+    if (bb.x1 > bb.x2 || bb.y1 > bb.y2) return; // tidak overlap
+    ctx.fillStyle = color;
+    for (let y = bb.y1; y <= bb.y2; y++) {
+      let inRun = false, runStart = 0;
+      for (let x = bb.x1; x <= bb.x2; x++) {
+        const inside = pointInShape(x, y, s1) && pointInShape(x, y, s2);
+        if (inside && !inRun) { inRun = true; runStart = x; }
+        if (!inside && inRun) {
+          ctx.fillRect(runStart, y, x - runStart, 1);
+          inRun = false;
+        }
+      }
+      if (inRun) ctx.fillRect(runStart, y, bb.x2 - runStart + 1, 1);
+    }
+  }
+}
+
+
 // Urutan: Skala (S) → Rotasi (R) → Translasi (T)
 // Matriks gabungan M = T · R · S:
 //
@@ -324,8 +482,65 @@ function getLocalPts(shape) {
   return applyPat(pts, shape.lineType || "solid");
 }
 
+// ── OUTLINE IRISAN ────────────────────────────────────────────────────
+// Untuk polygon×polygon: Bresenham sisi-sisi polygon hasil Sutherland-Hodgman.
+// Untuk kasus lain: deteksi tepi — piksel dalam irisan yang punya tetangga di luar.
+function drawIntersectOutline(shape) {
+  const s1 = shapes[shape.idx1], s2 = shapes[shape.idx2];
+  if (!s1 || !s2) return;
+
+  const isPolygon = t => t === "rect" || t === "triangle";
+  const color = shape.color;
+
+  if (isPolygon(s1.type) && isPolygon(s2.type)) {
+    // Sutherland-Hodgman → Bresenham sisi-sisi polygon hasil
+    const poly1 = getWorldPolygon(s1);
+    const poly2 = getWorldPolygon(s2);
+    const clipped = sutherlandHodgman(poly1, poly2);
+    if (clipped.length < 2) return;
+    ctx.fillStyle = color;
+    const n = clipped.length;
+    for (let i = 0; i < n; i++) {
+      const a = clipped[i], b = clipped[(i+1) % n];
+      const pts = bresenhamLine(Math.round(a.x), Math.round(a.y), Math.round(b.x), Math.round(b.y));
+      const sz = shape.pixelSize || 1;
+      for (const p of pts) {
+        if (p.x >= 0 && p.x < W && p.y >= 0 && p.y < H)
+          ctx.fillRect(p.x, p.y, sz, sz);
+      }
+    }
+  } else {
+    // Deteksi tepi: cek 4 tetangga — piksel dalam tapi ada tetangga di luar
+    const bb = intersectBBox(s1, s2);
+    if (bb.x1 > bb.x2 || bb.y1 > bb.y2) return;
+    ctx.fillStyle = color;
+    const sz = shape.pixelSize || 1;
+    const dx4 = [1,-1,0,0], dy4 = [0,0,1,-1];
+    for (let y = bb.y1; y <= bb.y2; y++) {
+      for (let x = bb.x1; x <= bb.x2; x++) {
+        if (!pointInShape(x, y, s1) || !pointInShape(x, y, s2)) continue;
+        // Cek apakah ada tetangga yang di luar irisan
+        let isEdge = false;
+        for (let d = 0; d < 4; d++) {
+          const nx = x + dx4[d], ny = y + dy4[d];
+          if (nx < bb.x1 || nx > bb.x2 || ny < bb.y1 || ny > bb.y2 ||
+              !pointInShape(nx, ny, s1) || !pointInShape(nx, ny, s2)) {
+            isEdge = true; break;
+          }
+        }
+        if (isEdge) ctx.fillRect(x, y, sz, sz);
+      }
+    }
+  }
+}
+
 // Gambar outline shape piksel per piksel
 function drawOutline(shape) {
+  if (shape.type === "intersect") {
+    // Outline irisan: gambar tepi area perpotongan
+    drawIntersectOutline(shape);
+    return;
+  }
   const pts = getLocalPts(shape);
   ctx.fillStyle = shape.color;
   for (const p of pts) {
@@ -339,9 +554,17 @@ function drawOutline(shape) {
 // Fill area dalam shape
 // Persegi & Segitiga → Scan-Line Fill (geometri)
 // Lingkaran & Elips   → scan baris analitik
+// Irisan              → fillIntersection (lihat seksi di atas)
 function doFill(shape) {
   if (!shape.filled) return;
   const t = shape.transform;
+
+  // Irisan: ambil dua shape referensi lalu fill
+  if (shape.type === "intersect") {
+    const s1 = shapes[shape.idx1], s2 = shapes[shape.idx2];
+    if (s1 && s2) fillIntersection(s1, s2, shape.fillColor);
+    return;
+  }
 
   if (shape.type === "rect" || shape.type === "triangle") {
     // Scan-Line: ubah titik lokal ke dunia, lalu fill geometri
@@ -397,6 +620,26 @@ function getR(shape) {
 
 // Marker seleksi — kotak putus-putus + handle sudut (Paint-style)
 function drawSelMarker(shape) {
+  // Irisan: highlight kedua objek referensi
+  if (shape.type === "intersect") {
+    const s1 = shapes[shape.idx1], s2 = shapes[shape.idx2];
+    if (!s1 || !s2) return;
+    function highlightRef(s, color) {
+      const t = s.transform;
+      const cx = s.cx + t.tx, cy = s.cy + t.ty;
+      const r  = getR(s) + 5;
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = color; ctx.lineWidth = 2;
+      ctx.strokeRect(cx - r, cy - r, r*2, r*2);
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+    highlightRef(s1, "#2266dd");  // biru — objek pertama
+    highlightRef(s2, "#dd6600");  // oranye — objek kedua
+    return;
+  }
+
   const t  = shape.transform;
   const cx = shape.cx + t.tx, cy = shape.cy + t.ty;
   const r  = getR(shape) + 5;
@@ -423,6 +666,19 @@ function render() {
   drawGrid();
   shapes.forEach(s => { doFill(s); drawOutline(s); });
   if (selectedIdx >= 0 && shapes[selectedIdx]) drawSelMarker(shapes[selectedIdx]);
+  // Highlight objek pertama irisan yang sedang dipilih
+  if (activeTool === "intersect" && intersectFirst >= 0 && shapes[intersectFirst]) {
+    const s = shapes[intersectFirst];
+    const t = s.transform;
+    const cx = s.cx + t.tx, cy = s.cy + t.ty;
+    const r  = getR(s) + 5;
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = "#e07000"; ctx.lineWidth = 2;
+    ctx.strokeRect(cx - r, cy - r, r*2, r*2);
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
 }
 
 // ── OVERLAY (preview + marker segitiga) ──────────────────────────────
@@ -558,6 +814,12 @@ function hitTest(pos) {
         if (!hit) for (let j=0;j<3;j++) if(distToSeg(pos,wp[j],wp[(j+1)%3])<tol){hit=true;break;}
         break;
       }
+      case "intersect": {
+        // Hit jika titik berada di dalam KEDUA shape referensi
+        const r1 = shapes[s.idx1], r2 = shapes[s.idx2];
+        if (r1 && r2) hit = pointInShape(pos.x, pos.y, r1) && pointInShape(pos.x, pos.y, r2);
+        break;
+      }
     }
     if (hit) return i;
   }
@@ -595,6 +857,25 @@ canvas.addEventListener("mousemove", e => {
   // Marker segitiga
   if (activeTool === "triangle" && triPts.length > 0) {
     drawTriMarkers(pos);
+  }
+
+  // Highlight hover saat tool irisan aktif
+  if (activeTool === "intersect") {
+    clearOverlay();
+    const hit = hitTest(pos);
+    if (hit >= 0 && hit !== intersectFirst) {
+      const s = shapes[hit];
+      const t = s.transform;
+      const cx = s.cx + t.tx, cy = s.cy + t.ty;
+      const r  = getR(s) + 5;
+      octx.save();
+      octx.setLineDash([3,3]);
+      octx.strokeStyle = intersectFirst < 0 ? "#2288ff" : "#e07000";
+      octx.lineWidth = 2;
+      octx.strokeRect(cx-r, cy-r, r*2, r*2);
+      octx.setLineDash([]);
+      octx.restore();
+    }
   }
 });
 
@@ -660,7 +941,7 @@ canvas.addEventListener("click", e => {
       return;
     }
     const sh = shapes[hit];
-    if (sh.type === "point" || sh.type === "line") {
+    if (sh.type === "point" || sh.type === "line" || sh.type === "intersect") {
       sbStatus.textContent = `${TYPE_LABEL[sh.type]} tidak memiliki area untuk diisi.`;
       return;
     }
@@ -691,6 +972,55 @@ canvas.addEventListener("click", e => {
       pushShape(s);
     } else {
       drawTriMarkers(pos);
+    }
+  }
+
+  if (activeTool === "intersect") {
+    // Tool dua-klik: pilih objek pertama, lalu objek kedua
+    const VALID = ["rect","triangle","circle","ellipse"];
+    const hit = hitTest(pos);
+    if (hit < 0) {
+      sbStatus.textContent = "Klik pada objek (persegi/segitiga/lingkaran/elips).";
+      return;
+    }
+    const sh = shapes[hit];
+    if (!VALID.includes(sh.type)) {
+      sbStatus.textContent = `${TYPE_LABEL[sh.type]} tidak bisa dijadikan irisan.`;
+      return;
+    }
+    if (intersectFirst < 0) {
+      // Pilih objek pertama
+      intersectFirst = hit;
+      selectedIdx = hit;
+      refreshList(); syncPanel(); render();
+      sbStatus.textContent = `Irisan: objek #${hit+1} dipilih. Klik objek kedua.`;
+    } else {
+      if (hit === intersectFirst) {
+        sbStatus.textContent = "Pilih objek yang BERBEDA untuk objek kedua.";
+        return;
+      }
+      // Buat shape irisan
+      const ix = intersectFirst;
+      intersectFirst = -1;
+      selectedIdx = -1;
+      // Simpan sebagai objek baru bertipe "intersect"
+      const s = {
+        type: "intersect",
+        idx1: ix, idx2: hit,
+        color: strokeColor,
+        fillColor,
+        filled: true,
+        pixelSize: 1,
+        lineType: "solid",
+        transform: newT(),
+        velocity: { x: 0, y: 0 },
+        rotSpeed: 0,
+        // cx/cy dipakai hitTest: tengah antara dua objek
+        cx: (shapes[ix].cx + shapes[hit].cx) / 2,
+        cy: (shapes[ix].cy + shapes[hit].cy) / 2,
+      };
+      pushShape(s);
+      sbStatus.textContent = `Irisan objek #${ix+1} × #${hit+1} dibuat.`;
     }
   }
 });
@@ -747,6 +1077,26 @@ function pushShape(s) {
   sbAlgo.textContent   = ALGO_LABEL[s.type] + (s.algo ? ` (${s.algo.toUpperCase()})` : "");
 }
 
+// Hapus shape dan bersihkan irisan yang merujuk ke shape tersebut
+function removeShape(idx) {
+  shapes.splice(idx, 1);
+  // Hapus semua irisan yang merujuk ke shape yang dihapus,
+  // dan update indeks referensi untuk irisan yang tersisa
+  shapes = shapes.filter(s => {
+    if (s.type !== "intersect") return true;
+    if (s.idx1 === idx || s.idx2 === idx) return false; // hapus irisan yatim
+    return true;
+  }).map(s => {
+    if (s.type !== "intersect") return s;
+    // Kurangi indeks kalau shape yang dihapus ada sebelumnya
+    return {
+      ...s,
+      idx1: s.idx1 > idx ? s.idx1 - 1 : s.idx1,
+      idx2: s.idx2 > idx ? s.idx2 - 1 : s.idx2,
+    };
+  });
+}
+
 function refreshList() {
   objBadge.textContent  = shapes.length;
   objListEl.innerHTML   = "";
@@ -760,7 +1110,7 @@ function refreshList() {
     item.addEventListener("click", ev => {
       if (ev.target.classList.contains("oi-x")) {
         const idx = Number(ev.target.dataset.i);
-        shapes.splice(idx, 1);
+        removeShape(idx);
         if (selectedIdx === idx) selectedIdx = -1;
         else if (selectedIdx > idx) selectedIdx--;
         refreshList(); syncPanel(); render();
@@ -883,14 +1233,15 @@ const animRotEl     = document.getElementById("animRot");
 
 // ── TOOL BUTTONS ────────────────────────────────────────────────────
 const HINTS = {
-  select:   "Klik objek untuk memilih. Drag untuk memindahkan.",
-  point:    "Klik kanvas untuk meletakkan titik.",
-  line:     "Klik & drag untuk membuat garis.",
-  circle:   "Klik pusat & drag untuk menentukan radius.",
-  ellipse:  "Klik pusat & drag (kanan=rx, bawah=ry).",
-  rect:     "Klik sudut pertama & drag ke sudut seberang.",
-  triangle: "Klik 3 titik berurutan. Titik ditandai dengan lingkaran merah.",
-  fill:     "Klik objek untuk mengisi/menghapus warna isi (toggle).",
+  select:    "Klik objek untuk memilih. Drag untuk memindahkan.",
+  point:     "Klik kanvas untuk meletakkan titik.",
+  line:      "Klik & drag untuk membuat garis.",
+  circle:    "Klik pusat & drag untuk menentukan radius.",
+  ellipse:   "Klik pusat & drag (kanan=rx, bawah=ry).",
+  rect:      "Klik sudut pertama & drag ke sudut seberang.",
+  triangle:  "Klik 3 titik berurutan. Titik ditandai dengan lingkaran merah.",
+  fill:      "Klik objek untuk mengisi/menghapus warna isi (toggle).",
+  intersect: "Klik objek pertama, lalu objek kedua — area irisan akan diisi.",
 };
 
 function setTool(tool) {
@@ -914,6 +1265,7 @@ function setTool(tool) {
   }
   // Reset state menggambar kecuali segitiga
   if (tool !== "triangle") { triPts = []; clearOverlay(); }
+  if (tool !== "intersect") { intersectFirst = -1; }
   isDrawing = false; startPt = null;
   sbStatus.textContent = HINTS[tool] || "";
   sbAlgo.textContent   = ALGO_LABEL[tool] || "";
@@ -974,8 +1326,6 @@ const PALETTE = [
   "#440088","#8800ff","#bb44ff","#dd99ff","#f0ddff",
 ];
 
-const cwStroke   = document.getElementById("cw-stroke");
-const cwFill     = document.getElementById("cw-fill");
 const cpStrokeBox= document.getElementById("cp-stroke-box");
 const cpFillBox  = document.getElementById("cp-fill-box");
 const cpStrokeHex= document.getElementById("cp-stroke-hex");
@@ -983,8 +1333,6 @@ const cpFillHex  = document.getElementById("cp-fill-hex");
 const nativePicker = document.getElementById("nativeColorPicker");
 
 function updateColorUI() {
-  cwStroke.style.background    = strokeColor;
-  cwFill.style.background      = fillColor;
   cpStrokeBox.style.background = strokeColor;
   cpFillBox.style.background   = fillColor;
   cpStrokeHex.value            = strokeColor;
@@ -1163,11 +1511,9 @@ function openNative(current, kind, onDone) {
 }
 
 // Klik kotak warna atau tombol "···"
-cwStroke.addEventListener("click",               () => openNative(strokeColor, "stroke", v => strokeColor = v));
 cpStrokeBox.addEventListener("click",            () => openNative(strokeColor, "stroke", v => strokeColor = v));
 document.getElementById("cp-stroke-btn").addEventListener("click", () => openNative(strokeColor, "stroke", v => strokeColor = v));
 
-cwFill.addEventListener("click",                 () => openNative(fillColor, "fill", v => fillColor = v));
 cpFillBox.addEventListener("click",              () => openNative(fillColor, "fill", v => fillColor = v));
 document.getElementById("cp-fill-btn").addEventListener("click",   () => openNative(fillColor, "fill", v => fillColor = v));
 
@@ -1230,7 +1576,7 @@ document.getElementById("resetTrBtn").addEventListener("click", () => {
 });
 document.getElementById("delSelBtn").addEventListener("click", () => {
   if (selectedIdx < 0) return;
-  shapes.splice(selectedIdx, 1);
+  removeShape(selectedIdx);
   selectedIdx = Math.min(selectedIdx, shapes.length - 1);
   if (!shapes.length) selectedIdx = -1;
   refreshList(); syncPanel(); render();
@@ -1239,7 +1585,8 @@ document.getElementById("delSelBtn").addEventListener("click", () => {
 // ── AKSI ──────────────────────────────────────────────────────────────
 document.getElementById("undoBtn").addEventListener("click", () => {
   if (!shapes.length) return;
-  shapes.pop();
+  const idx = shapes.length - 1;
+  removeShape(idx);
   if (selectedIdx >= shapes.length) selectedIdx = shapes.length - 1;
   refreshList(); syncPanel(); render();
   sbStatus.textContent = "Objek terakhir dihapus.";
@@ -1268,7 +1615,7 @@ animRotEl.addEventListener("input",   () => document.getElementById("animRotVal"
 // ── KEYBOARD SHORTCUTS ────────────────────────────────────────────────
 document.addEventListener("keydown", e => {
   if (document.activeElement.tagName === "INPUT") return;
-  const map = { v:"select", p:"point", l:"line", c:"circle", e:"ellipse", r:"rect", t:"triangle", f:"fill" };
+  const map = { v:"select", p:"point", l:"line", c:"circle", e:"ellipse", r:"rect", t:"triangle", f:"fill", i:"intersect" };
   if (map[e.key]) setTool(map[e.key]);
   if (e.key === "Escape") { triPts = []; clearOverlay(); isDrawing = false; startPt = null; }
   if (e.key === "Delete" && selectedIdx >= 0) document.getElementById("delSelBtn").click();
