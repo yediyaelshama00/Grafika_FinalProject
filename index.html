@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Grafika Komputer 2D</title>
+<link rel="stylesheet" href="style.css"/>
+</head>
+<body>
+
+<!-- ═══ TITLE BAR ═══ -->
+<div id="titlebar">
+  <span class="tbar-logo">🎨 Grafika Komputer 2D</span>
+  <span class="tbar-div"></span>
+  <span class="tbar-sub">Primitif · Transformasi · Animasi · Fill</span>
+</div>
+
+<!-- ═══ RIBBON ═══ -->
+<div id="ribbon">
+
+  <!-- PRIMITIF -->
+  <div class="rb-sec">
+    <div class="rb-body">
+      <button class="tb active" data-tool="select"   title="Pilih & pindah objek (V)">
+        <span class="ti">↖</span><span>Pilih</span>
+      </button>
+      <div class="rb-vsep"></div>
+      <button class="tb" data-tool="point"    title="Titik"><span class="ti">·</span><span>Titik</span></button>
+      <div class="tb-line-wrap">
+        <button class="tb" data-tool="line"     title="Garis (klik+drag)"><span class="ti">╱</span><span>Garis</span></button>
+        <select class="line-algo-sel" id="lineAlgoSel" title="Algoritma garis">
+          <option value="dda">DDA</option>
+          <option value="bresenham">Bresenham</option>
+        </select>
+      </div>
+      <button class="tb" data-tool="circle"   title="Lingkaran (klik pusat+drag)"><span class="ti">○</span><span>Lingkaran</span></button>
+      <button class="tb" data-tool="ellipse"  title="Elips (klik pusat+drag)"><span class="ti">⬭</span><span>Elips</span></button>
+      <button class="tb" data-tool="rect"     title="Persegi (klik+drag)"><span class="ti">□</span><span>Persegi</span></button>
+      <button class="tb" data-tool="triangle" title="Segitiga (klik 3 titik)"><span class="ti">△</span><span>Segitiga</span></button>
+    </div>
+    <div class="rb-label">Primitif</div>
+  </div>
+
+  <!-- FILL -->
+  <div class="rb-sec">
+    <div class="rb-body">
+      <button class="tb" data-tool="fill" title="Fill — klik objek untuk isi/hapus warna (Scan-Line / Analitik)">
+        <span class="ti">🪣</span><span>Fill</span>
+      </button>
+    </div>
+    <div class="rb-label">Fill (Scan-Line)</div>
+  </div>
+
+  <!-- ALGORITMA GARIS sekarang ada di dropdown tombol Garis -->
+
+  <!-- KETEBALAN -->
+  <div class="rb-sec">
+    <div class="rb-body">
+      <div class="thick-col" id="thick-col">
+        <div class="th active" data-t="1"><div class="th-line" style="height:1px"></div><span>1px</span></div>
+        <div class="th"        data-t="2"><div class="th-line" style="height:2px"></div><span>2px</span></div>
+        <div class="th"        data-t="3"><div class="th-line" style="height:4px"></div><span>3px</span></div>
+        <div class="th"        data-t="4"><div class="th-line" style="height:6px"></div><span>4px</span></div>
+      </div>
+    </div>
+    <div class="rb-label">Ketebalan</div>
+  </div>
+
+  <!-- TIPE GARIS -->
+  <div class="rb-sec">
+    <div class="rb-body">
+      <div class="lt-col" id="lt-col">
+        <div class="lt active" data-lt="solid">
+          <canvas class="lt-prev" width="44" height="3" data-pat="solid"></canvas>
+          <span>Solid</span>
+        </div>
+        <div class="lt" data-lt="dashed">
+          <canvas class="lt-prev" width="44" height="3" data-pat="dashed"></canvas>
+          <span>Dashed</span>
+        </div>
+        <div class="lt" data-lt="dotted">
+          <canvas class="lt-prev" width="44" height="3" data-pat="dotted"></canvas>
+          <span>Dotted</span>
+        </div>
+        <div class="lt" data-lt="dashdot">
+          <canvas class="lt-prev" width="44" height="3" data-pat="dashdot"></canvas>
+          <span>Dash-dot</span>
+        </div>
+      </div>
+    </div>
+    <div class="rb-label">Tipe Garis</div>
+  </div>
+
+  <!-- WARNA -->
+  <div class="rb-sec">
+    <div class="rb-body" style="gap:10px">
+
+      <!-- Kotak warna aktif -->
+      <div class="color-stack">
+        <!-- Warna Isi (belakang) -->
+        <div class="cw cw-fill" id="cw-fill" title="Warna Isi — klik untuk ganti"></div>
+        <!-- Warna Garis (depan) -->
+        <div class="cw cw-stroke" id="cw-stroke" title="Warna Garis — klik untuk ganti"></div>
+        <div class="cw-labels">
+          <span>G</span>
+          <span>I</span>
+        </div>
+      </div>
+
+      <!-- Color picker eksplisit -->
+      <div class="color-picker-col">
+        <div class="cp-row">
+          <span class="cp-lbl">Garis</span>
+          <div class="cp-box" id="cp-stroke-box"></div>
+          <input type="text" class="cp-hex" id="cp-stroke-hex" maxlength="7" placeholder="#000000"/>
+          <button class="cp-btn" id="cp-stroke-btn">···</button>
+        </div>
+        <div class="cp-row">
+          <span class="cp-lbl">Isi</span>
+          <div class="cp-box" id="cp-fill-box"></div>
+          <input type="text" class="cp-hex" id="cp-fill-hex" maxlength="7" placeholder="#ff0000"/>
+          <button class="cp-btn" id="cp-fill-btn">···</button>
+        </div>
+      </div>
+
+      <!-- Palet -->
+      <div>
+        <div class="palette" id="palette"></div>
+        <div class="palette-hint">Klik kiri = Garis &nbsp;|&nbsp; Klik kanan = Isi</div>
+      </div>
+
+    </div>
+    <div class="rb-label">Warna</div>
+  </div>
+
+  <!-- AKSI -->
+  <div class="rb-sec">
+    <div class="rb-body" style="flex-direction:column;gap:4px">
+      <div style="display:flex;gap:4px">
+        <button class="act-btn" id="undoBtn">↩ Undo</button>
+        <button class="act-btn danger" id="clearBtn">⊗ Hapus Semua</button>
+      </div>
+      <div style="display:flex;gap:4px">
+        <button class="act-btn primary" id="animToggleBtn">▶ Animasi</button>
+        <button class="act-btn" id="animResetBtn">⟳ Reset</button>
+      </div>
+    </div>
+    <div class="rb-label">Aksi</div>
+  </div>
+
+  <!-- ANIMASI SPEED -->
+  <div class="rb-sec">
+    <div class="rb-body" style="flex-direction:column;gap:6px;align-items:flex-start">
+      <div class="speed-row">
+        <span class="speed-lbl">Speed</span>
+        <input type="range" id="animSpeed" min="1" max="10" value="4">
+        <span class="speed-val" id="animSpeedVal">4</span>
+      </div>
+      <div class="speed-row">
+        <span class="speed-lbl">Rotasi</span>
+        <input type="range" id="animRot" min="0" max="5" value="1">
+        <span class="speed-val" id="animRotVal">1</span>
+      </div>
+    </div>
+    <div class="rb-label">Animasi</div>
+  </div>
+
+</div><!-- /ribbon -->
+
+<!-- ═══ WORKSPACE ═══ -->
+<div id="workspace">
+
+  <!-- KIRI: daftar objek -->
+  <div id="obj-panel">
+    <div id="obj-head">
+      <span>Objek</span>
+      <span id="obj-badge">0</span>
+    </div>
+    <div id="obj-list"></div>
+  </div>
+
+  <!-- TENGAH: canvas -->
+  <div id="canvas-wrap">
+    <div id="canvas-inner">
+      <canvas id="mainCanvas" width="1100" height="680"></canvas>
+      <!-- overlay untuk marker segitiga (titik-titik preview) -->
+      <canvas id="overlayCanvas" width="1100" height="680"></canvas>
+    </div>
+  </div>
+
+  <!-- KANAN: transformasi -->
+  <div id="right-panel">
+
+    <div class="rp-sec">
+      <div class="rp-title">Objek Terpilih</div>
+      <div id="sel-label">—</div>
+      <button class="rp-btn danger" id="delSelBtn" style="margin-top:5px">✕ Hapus objek ini</button>
+    </div>
+
+    <div class="rp-sec">
+      <div class="rp-title">Translasi</div>
+      <div class="rp-row">
+        <label>Trans X</label>
+        <input type="range" id="tx" min="-550" max="550" value="0">
+        <span class="rp-val" id="txV">0</span>
+      </div>
+      <div class="rp-row">
+        <label>Trans Y</label>
+        <input type="range" id="ty" min="-340" max="340" value="0">
+        <span class="rp-val" id="tyV">0</span>
+      </div>
+    </div>
+
+    <div class="rp-sec">
+      <div class="rp-title">Rotasi</div>
+      <div class="rp-row">
+        <label>Sudut (°)</label>
+        <input type="number" id="rotDeg" value="0" step="1" min="-360" max="360">
+      </div>
+      <button class="rp-btn primary" id="rotApplyBtn">↻ Terapkan Rotasi</button>
+    </div>
+
+    <div class="rp-sec">
+      <div class="rp-title">Skala</div>
+      <div class="rp-row">
+        <label>Faktor</label>
+        <input type="range" id="scaleR" min="10" max="400" value="100">
+        <span class="rp-val" id="scaleV">1.00×</span>
+      </div>
+    </div>
+
+    <div class="rp-sec">
+      <button class="rp-btn" id="resetTrBtn">↺ Reset Transformasi</button>
+    </div>
+
+    <div class="rp-sec">
+      <div class="rp-title">Matriks T·R·S</div>
+      <table class="mtx" id="mtxTbl">
+        <tr><td>1</td><td>0</td><td>0</td></tr>
+        <tr><td>0</td><td>1</td><td>0</td></tr>
+        <tr><td>0</td><td>0</td><td>1</td></tr>
+      </table>
+      <div class="mtx-note">Perubahan real-time saat transform diterapkan</div>
+    </div>
+
+  </div>
+</div>
+
+<!-- ═══ STATUS BAR ═══ -->
+<div id="statusbar">
+  <div class="sb" id="sb-xy">x:—, y:—</div>
+  <div class="sb grow" id="sb-status">Siap.</div>
+  <div class="sb" id="sb-algo">—</div>
+</div>
+
+<!-- Hidden native color picker -->
+<input type="color" id="nativeColorPicker" style="position:fixed;top:-999px;opacity:0">
+
+<!-- Color Picker Popup -->
+<div id="colorPickerPopup" style="display:none">
+  <div id="cpPickerHeader">
+    <span id="cpPickerTitle">Pilih Warna</span>
+    <button id="cpPickerClose">✕</button>
+  </div>
+  <canvas id="cpSpectrum" width="200" height="150"></canvas>
+  <div id="cpHueRow">
+    <canvas id="cpHueBar" width="200" height="16"></canvas>
+  </div>
+  <div id="cpAlphaRow" style="display:none"></div>
+  <div id="cpPreviewRow">
+    <div id="cpPreviewBox"></div>
+    <input type="text" id="cpHexInput" maxlength="7" placeholder="#000000"/>
+  </div>
+  <div id="cpBtnRow">
+    <button class="act-btn primary" id="cpOkBtn">OK</button>
+    <button class="act-btn" id="cpCancelBtn">Batal</button>
+  </div>
+</div>
+<div id="cpOverlay" style="display:none"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
